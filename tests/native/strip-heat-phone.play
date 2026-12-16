@@ -1,0 +1,25 @@
+# viewport 390x844@3
+until 300 Pulse Jumper
+frames 15
+touch =Journey
+until 100 mastery trials
+frames 15
+touch =Stage 1, Not cleared yet
+until 60 Beat strip
+expect J jump
+save strip
+frames 245
+touch 89% 61%
+frames 105
+touch 89% 61%
+frames 135
+touch 89% 61%
+frames 183
+touch 89% 61%
+until 900 STAGE CLEAR!
+frames 20
+expect Same course, five heats
+save heats
+touch =Heat 1
+until 60 Beat strip
+save heat-one

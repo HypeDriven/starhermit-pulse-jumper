@@ -26,7 +26,7 @@ import { Progress, type GameOptions, type Progress as Doc } from "./game.ts";
 type Key = keyof GameOptions;
 
 // --- the game's options --------------------------------------------------------------------
-export const options: GameOptions = { leftHanded: false, timingAssist: false };
+export const options: GameOptions = { leftHanded: false, timingAssist: false, timingOffset: 0, runnerIcon: 0 };
 const optionListeners = new Set<() => void>();
 export function onOptionsChange(fn: () => void): void { optionListeners.add(fn); }
 function optionsChanged(): void { for (const fn of optionListeners) fn(); }
@@ -34,23 +34,23 @@ function readOption(key: Key): void {
   let v: JsonValue | undefined;
   try { v = store.get(key); } catch { return; }
   const ok = Progress.pickOptions({ [key]: v })[key];
-  if (ok !== undefined) options[key] = ok;
+  if (ok !== undefined) (options as Record<Key, boolean | number>)[key] = ok;
 }
 /** Changes one of the game's options (device and account). */
-export function setOption(key: Key, value: boolean): void {
+export function setOption(key: Key, value: boolean | number): void {
   if (options[key] === value) return;
-  options[key] = value;
+  (options as Record<Key, boolean | number>)[key] = value;
   try { store.set(key, value); } catch (e) { console.warn(`option ${key}: ${String(e)}`); }
   optionsChanged();
 }
 /** A migrated value, kept unless this game set the key since. */
 function adoptOptions(values: Partial<GameOptions>): void {
   let changed = false;
-  for (const [k, v] of Object.entries(Progress.pickOptions(values)) as [Key, boolean][]) {
+  for (const [k, v] of Object.entries(Progress.pickOptions(values)) as [Key, boolean | number][]) {
     try {
       if (store.get(k) !== undefined) continue;
       store.set(k, v);
-      options[k] = v;
+      (options as Record<Key, boolean | number>)[k] = v;
       changed = true;
     } catch { /* keep the device's */ }
   }

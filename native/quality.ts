@@ -7,7 +7,8 @@
 // collision and timing are identical on every tier — only visuals change. The
 // runtime owns the rest of the old Graphics panel: Auto and the level choice,
 // render scale and the pixel-ratio cap, adaptive resolution, the frame-rate
-// limit and readout. The panel's per-effect overrides are not offered.
+// limit and readout. API 56's Auto and Custom modes apply the player's effect
+// limits to the renderer's requests, without changing the course.
 import { levelSettings, type GraphicsLevel, type LevelSettings, type QualityTier } from "starhermit:engine";
 import type { AntialiasMode } from "starhermit:scene";
 

@@ -30,6 +30,11 @@ export const GEM_Y = 1.6;
 // Forms.
 export const FORM_PULSE = 1; // cyan
 export const FORM_NOVA = 2; // magenta, phases through gates
+export const FORM_WISP = 3; // amber-white sliver: slips under beams for WISP_TICKS, then PULSE
+export const WISP_RADIUS = 0.3;
+export const WISP_TICKS = 60;
+export const BEAM_CLEARANCE = 0.75; // a beam's underside above its surface; only a wisp fits under
+export const ROOF_Y = 6; // the far surface a gravity gate carries the runner to
 
 // Score.
 export const SCORE_PER_CHECKPOINT = 50;

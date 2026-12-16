@@ -22,7 +22,7 @@
 // wherever it runs). Cosmetic randomness never touches the rules.
 import {
   ACESFilmicToneMapping, AdditiveBlending, AmbientLight, BackSide, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color,
-  CylinderGeometry, DataTexture, DirectionalLight, DoubleSide, EdgesGeometry, Float32BufferAttribute, Fog, Group, HemisphereLight,
+  ConeGeometry, CylinderGeometry, DodecahedronGeometry, IcosahedronGeometry, TetrahedronGeometry, DataTexture, DirectionalLight, DoubleSide, EdgesGeometry, Float32BufferAttribute, Fog, Group, HemisphereLight,
   InstancedMesh, LinearFilter, LinearMipmapLinearFilter, LineBasicMaterial, LineSegments, Matrix4, Mesh, MeshBasicMaterial,
   MeshLambertMaterial, MeshPhysicalMaterial, MeshStandardMaterial, OctahedronGeometry, PerspectiveCamera, PlaneGeometry, PMREMGenerator,
   PointLight, Points, PointsMaterial, Quaternion, RepeatWrapping, RingGeometry, RoomEnvironment, ShaderMaterial, SphereGeometry,
@@ -30,11 +30,12 @@ import {
 } from "starhermit:scene";
 import { OffscreenCanvas } from "starhermit:canvas";
 import { createRandom } from "starhermit:engine";
-import { C, type Level, type RunState } from "./game.ts";
+import { C, Icons, type Level, type RunState } from "./game.ts";
 import { PARTICLE_MAX, TRAIL_MAX, type Look } from "./quality.ts";
 
 const PI = Math.PI;
-const { GROUND_Y, PLAYER_RADIUS, FORM_NOVA } = C;
+const GATE_TOP = 6;
+const { GROUND_Y, PLAYER_RADIUS, FORM_NOVA, FORM_WISP, WISP_RADIUS, ROOF_Y } = C;
 const CAM_BACK = 6, CAM_UP = 4.2, CAM_SIDE = 8.5, LOOK_AHEAD = 7, LOOK_UP = 1.4;
 
 interface Palette { bg: number; fog: number; grid: number; ground: number; accent: number; sun: number; sun2: number }
@@ -144,6 +145,8 @@ scene.add(sky);
 let look: Look | null = null;
 let reducedMotion = false;
 let timingAssist = false;
+let timingOffsetMs = 0;
+let levelHasFlip = false;
 let time = 0; // decorative clock (frozen under reduced motion)
 let shake = 0;
 let currentTheme = "neon-grid";
@@ -182,20 +185,44 @@ function surface(p: SurfaceParams): Std {
 }
 
 // -- the runner ----------------------------------------------------------------------------------
+let iconIndex = 0;
+let pulseColor = 0x22d3ee;
 function playerMaterial(): Std {
-  return surface({ color: 0x22d3ee, emissive: 0x22d3ee, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.1 });
+  return surface({ color: pulseColor, emissive: pulseColor, emissiveIntensity: 0.8, roughness: 0.25, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.1 });
+}
+/** The earned look's silhouette (a runner icon), all about the runner's radius. */
+function iconGeometry(shape: string): BufferGeometry {
+  const r = PLAYER_RADIUS;
+  switch (shape) {
+    case "cube": return new BoxGeometry(r * 1.55, r * 1.55, r * 1.55);
+    case "octahedron": return new OctahedronGeometry(r * 1.2);
+    case "torus": return new TorusGeometry(r * 0.75, r * 0.3, seg(12, 6), seg(32, 12));
+    case "cone": return new ConeGeometry(r * 0.95, r * 2, seg(24, 8));
+    case "tetrahedron": return new TetrahedronGeometry(r * 1.3);
+    case "dodecahedron": return new DodecahedronGeometry(r * 1.05);
+    case "icosahedron": return new IcosahedronGeometry(r * 1.05);
+    default: return new SphereGeometry(r, seg(32, 12), seg(24, 8));
+  }
+}
+/** Chooses the runner's look (an index into the earned icons); rebuilt on the next frame it changes. */
+export function setIcon(index: number): void {
+  const icon = Icons.ICONS[index] ?? Icons.ICONS[0]!;
+  if (index === iconIndex && player) return;
+  iconIndex = Icons.ICONS[index] ? index : 0;
+  pulseColor = icon.color;
+  if (player) buildPlayer();
 }
 function buildPlayer(): void {
   if (player) { scene.remove(player); disposeTree(player); }
-  player = new Mesh(new SphereGeometry(PLAYER_RADIUS, seg(32, 12), seg(24, 8)), playerMaterial());
+  player = new Mesh(iconGeometry(Icons.ICONS[iconIndex]!.shape), playerMaterial());
   player.castShadow = true;
   playerRing = new Mesh(new TorusGeometry(PLAYER_RADIUS * 1.5, 0.06, seg(8, 4), seg(48, 16)),
     new MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
   playerRing.rotation.x = PI / 2.5;
   player.add(playerRing);
-  playerLight = new PointLight(0x22d3ee, 12, 12);
+  playerLight = new PointLight(pulseColor, 12, 12);
   player.add(playerLight);
-  playerHalo = new Sprite(new SpriteMaterial({ map: spriteTex, color: 0x22d3ee, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }));
+  playerHalo = new Sprite(new SpriteMaterial({ map: spriteTex, color: pulseColor, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false }));
   playerHalo.scale.setScalar(PLAYER_RADIUS * 4);
   playerHalo.noAO = true;
   player.add(playerHalo);
@@ -321,6 +348,8 @@ export function applyLook(next: Look): void {
 export function setReducedMotion(on: boolean): void { reducedMotion = on; applyMotion(); }
 /** Timing assist: a ground marker at the recommended action point for the next obstacle (amber = jump, violet = form change). */
 export function setTimingAssist(on: boolean): void { timingAssist = on; }
+/** The player's timing offset (ms): later beats move the recommended action point nearer the obstacle. Not a wider window. */
+export function setTimingOffset(ms: number): void { timingOffsetMs = ms; }
 
 function setTheme(name: string): void {
   currentTheme = THEME_PALETTES[name] ? name : "neon-grid";
@@ -413,34 +442,54 @@ export function loadLevel(level: Level): void {
   const edgeSrc = (new EdgesGeometry(new BoxGeometry(1.2, 1.5, 3.2)).getAttribute("position") as BufferAttribute).array as Float32Array;
   const edgePos: number[] = [];
   const swirlMat = new MeshBasicMaterial({ color: new Color(0xd8b4fe).multiplyScalar(1.3), transparent: true, opacity: 0.85 });
+  const beamMat = surface({ color: 0xfde68a, emissive: 0xfbbf24, emissiveIntensity: 0.7, roughness: 0.3, clearcoat: 0.6, transparent: true, opacity: 0.9 });
+  const flipMat = new MeshBasicMaterial({ color: new Color(0x5eead4).multiplyScalar(1.4), transparent: true, opacity: 0.85 });
+  const hasFlip = level.obstacles.some((o) => o.kind === "flip");
+  levelHasFlip = hasFlip;
   for (const o of level.obstacles) {
-    if (o.kind === "low") {
+    // an obstacle on the roof hangs from it: y mirrors about the middle of the shaft
+    const sy = o.roof ? -1 : 1;
+    const baseY = o.roof ? ROOF_Y : GROUND_Y;
+    if (o.kind === "flip") {
+      const ring = new Mesh(new TorusGeometry(2.6, 0.12, seg(8, 4), seg(48, 16)), flipMat);
+      ring.position.set(o.x, ROOF_Y / 2, 0);
+      ring.rotation.y = PI / 2;
+      ring.movable = false;
+      levelGroup.add(ring);
+      pulseRings.push(ring);
+    } else if (o.kind === "beam") {
+      const bm = new Mesh(new BoxGeometry(0.8, GATE_TOP - 0.75, 3.4), beamMat);
+      bm.position.set(o.x, baseY + sy * (0.75 + (GATE_TOP - 0.75) / 2), 0);
+      bm.castShadow = true;
+      bm.movable = false;
+      levelGroup.add(bm);
+    } else if (o.kind === "low") {
       const m = new Mesh(new BoxGeometry(1.2, 1.5, 3.2), lowMat);
-      m.position.set(o.x, GROUND_Y + 0.75, 0);
+      m.position.set(o.x, baseY + sy * 0.75, 0);
       m.castShadow = true; m.receiveShadow = true;
       m.movable = false;
       levelGroup.add(m);
       const cap = new Mesh(new BoxGeometry(1.3, 0.12, 3.3), capMat);
-      cap.position.set(o.x, GROUND_Y + 1.5 + 0.06, 0);
+      cap.position.set(o.x, baseY + sy * (1.5 + 0.06), 0);
       cap.movable = false;
       levelGroup.add(cap);
-      for (let i = 0; i < edgeSrc.length; i += 3) edgePos.push(edgeSrc[i]! * 1.01 + o.x, edgeSrc[i + 1]! * 1.01 + GROUND_Y + 0.75, edgeSrc[i + 2]! * 1.01);
+      for (let i = 0; i < edgeSrc.length; i += 3) edgePos.push(edgeSrc[i]! * 1.01 + o.x, edgeSrc[i + 1]! * 1.01 * sy + baseY + sy * 0.75, edgeSrc[i + 2]! * 1.01);
     } else {
       const arch = new Group();
       for (const dz of [-1.6, 1.6]) {
         const pillar = new Mesh(new CylinderGeometry(0.28, 0.4, 6, seg(12, 6)), gateMat);
-        pillar.position.set(o.x, GROUND_Y + 3, dz);
+        pillar.position.set(o.x, baseY + sy * 3, dz);
         pillar.castShadow = true;
         pillar.movable = false;
         arch.add(pillar);
       }
       const bar = new Mesh(new BoxGeometry(0.6, 0.5, 3.8), gateMat);
-      bar.position.set(o.x, GROUND_Y + 6.1, 0);
+      bar.position.set(o.x, baseY + sy * 6.1, 0);
       bar.castShadow = true;
       bar.movable = false;
       arch.add(bar);
       const swirl = new Mesh(new TorusGeometry(1.1, 0.05, seg(8, 4), seg(48, 16)), swirlMat);
-      swirl.position.set(o.x, GROUND_Y + 1.6, 0);
+      swirl.position.set(o.x, baseY + sy * 1.6, 0);
       swirl.rotation.y = PI / 2;
       arch.add(swirl);
       pulseRings.push(swirl);
@@ -453,6 +502,25 @@ export function loadLevel(level: Level): void {
     const edges = new LineSegments(eg, new LineBasicMaterial({ color: new Color(0xffc56b).multiplyScalar(1.8) }));
     edges.movable = false;
     detailGroup.add(edges);
+  }
+
+  if (hasFlip) {
+    const roof = new Mesh(new BoxGeometry(level.length + 40, 0.3, 4), surface({ color: 0x0f766e, emissive: 0x14b8a6, emissiveIntensity: 0.35, roughness: 0.4, transparent: true, opacity: 0.8 }));
+    roof.position.set(level.length / 2, ROOF_Y + 0.15, 0);
+    roof.movable = false;
+    levelGroup.add(roof);
+  }
+  if (level.gatekeeper) {
+    // the Gatekeeper: a looming dark crystal with a glowing eye behind the last wall
+    const gk = new Group();
+    const body = new Mesh(new OctahedronGeometry(3.2), surface({ color: 0x2e1065, emissive: 0x7c3aed, emissiveIntensity: 0.5, roughness: 0.3, clearcoat: 0.8 }));
+    body.scale.set(0.8, 1.5, 0.8);
+    const eye = new Mesh(new SphereGeometry(0.6, seg(16, 8), seg(12, 6)), new MeshBasicMaterial({ color: new Color(0xfb7185).multiplyScalar(1.8) }));
+    eye.position.set(-2, 0.4, 0);
+    gk.add(body, eye);
+    gk.position.set(level.length + 3, GROUND_Y + 4.8, 0);
+    gk.movable = false;
+    levelGroup.add(gk);
   }
 
   // gems: spinning, gently bobbing octahedrons
@@ -534,12 +602,12 @@ export function triggerShake(amount: number): void {
 }
 
 const trailColor = new Color();
-function updateTrail(px: number, py: number, nova: boolean): void {
+function updateTrail(px: number, py: number, glow: number): void {
   if (!trail.visible) return;
   trailPos.unshift(px, py);
   if (trailPos.length > TRAIL_MAX * 2) trailPos.length = TRAIL_MAX * 2;
   const pa = trail.geometry.getAttribute("position") as BufferAttribute, ca = trail.geometry.getAttribute("color") as BufferAttribute;
-  trailColor.setHex(nova ? 0xd946ef : 0x22d3ee);
+  trailColor.setHex(glow);
   const count = trailPos.length / 2, len = Math.min(TRAIL_MAX, look?.budget.trail ?? 0);
   for (let i = 0; i < len; i++) {
     const k = Math.min(i, count - 1);
@@ -551,13 +619,16 @@ function updateTrail(px: number, py: number, nova: boolean): void {
 }
 
 /** Places the runner, camera and effects for one frame. */
-function drawWorld(px: number, py: number, nova: boolean, beatPhase: number, active: boolean, width: number, height: number): void {
+function drawWorld(px: number, py: number, form: number, beatPhase: number, active: boolean, width: number, height: number): void {
   const pm = player.material as Std;
-  pm.color.setHex(nova ? 0xf0abfc : 0x22d3ee);
-  pm.emissive.setHex(nova ? 0xd946ef : 0x22d3ee);
-  playerLight.color.setHex(nova ? 0xd946ef : 0x22d3ee);
-  playerHalo.material.color.setHex(nova ? 0xd946ef : 0x22d3ee);
+  const nova = form === FORM_NOVA, wisp = form === FORM_WISP;
+  const glow = wisp ? 0xfde68a : nova ? 0xd946ef : pulseColor;
+  pm.color.setHex(wisp ? 0xfffbeb : nova ? 0xf0abfc : pulseColor);
+  pm.emissive.setHex(glow);
+  playerLight.color.setHex(glow);
+  playerHalo.material.color.setHex(glow);
   playerRing.scale.setScalar(nova ? 1.5 : 1);
+  player.scale.setScalar(wisp ? WISP_RADIUS / PLAYER_RADIUS : 1);
   player.position.set(px, py, 0);
   player.rotation.z = -px * 0.8;
 
@@ -580,7 +651,7 @@ function drawWorld(px: number, py: number, nova: boolean, beatPhase: number, act
       }
     }
   }
-  updateTrail(px, py, nova);
+  updateTrail(px, py, glow);
 
   // the shadow box follows the runner, snapped to texels
   const ms = keyLight.shadow.mapSize;
@@ -604,8 +675,10 @@ function drawWorld(px: number, py: number, nova: boolean, beatPhase: number, act
   const up = CAM_UP * (1.3 - 0.3 * k);
   camera.aspect = aspect;
   camera.updateProjectionMatrix();
-  camera.position.set(px - back + sx, up + sy, side);
-  camera.lookAt(px + ahead, LOOK_UP, 0);
+  // a course with gravity gates lets the camera follow the runner up to the roof
+  const rise = levelHasFlip ? Math.max(0, py - PLAYER_RADIUS) * 0.5 : 0;
+  camera.position.set(px - back + sx, up + sy + rise, side + rise * 0.6);
+  camera.lookAt(px + ahead, LOOK_UP + rise, 0);
   sky.position.copy(camera.position);
 }
 
@@ -626,15 +699,15 @@ export function drawRun(state: RunState, prev: RunState | null, alpha: number, b
   lastGemsCollected = state.gemsCollected;
   // timing assist: a ring at the recommended action point for the next obstacle (the solver's lead)
   if (assistMarker) {
-    const next = timingAssist && state.phase === "active" ? currentLevel.obstacles[state.obstacleIndex] : undefined;
+    const next = timingAssist && state.phase === "active" ? currentLevel.obstacles.slice(state.obstacleIndex).find((o) => o.kind !== "flip") : undefined;
     if (next && next.x > state.x + 0.5) {
-      const lead = next.kind === "low" ? state.speed * 0.37 : state.speed * 0.5;
+      const lead = (next.kind === "low" ? state.speed * 0.37 : next.kind === "beam" ? state.speed * 0.3 : state.speed * 0.5) - state.speed * timingOffsetMs / 1000;
       assistMarker.visible = true;
-      assistMarker.position.set(Math.max(state.x + 1, next.x - lead), GROUND_Y + 0.02, 0);
-      (assistMarker.material as MeshBasicMaterial).color.setHex(next.kind === "low" ? 0xf59e0b : 0x8b5cf6);
+      assistMarker.position.set(Math.max(state.x + 1, next.x - lead), (state.gdir === -1 ? ROOF_Y - 0.02 : GROUND_Y + 0.02), 0);
+      (assistMarker.material as MeshBasicMaterial).color.setHex(next.kind === "low" ? 0xf59e0b : next.kind === "beam" ? 0xfde68a : 0x8b5cf6);
     } else assistMarker.visible = false;
   }
-  drawWorld(px, py, state.form === FORM_NOVA, beatPhase, true, width, height);
+  drawWorld(px, py, state.form, beatPhase, true, width, height);
 }
 
 /** The title backdrop: the runner drifts above the course; idleT in seconds of fixed steps (held under reduced motion). */
@@ -645,5 +718,5 @@ export function drawIdle(idleT: number, beatPhase: number, width: number, height
   const t = idleT;
   const px = 6 + ((t * 5) % span);
   const py = 2.4 + (reducedMotion ? 0 : Math.sin(t * 2) * 0.25);
-  drawWorld(px, py, false, beatPhase, false, width, height);
+  drawWorld(px, py, 1, beatPhase, false, width, height);
 }

@@ -2,7 +2,7 @@
 
 // Versioned level content: deterministic generation + offline validation.
 
-import { CONTENT_VERSION, STEP_SECONDS } from './constants.js';
+import { CONTENT_VERSION, STEP_SECONDS, FORM_PULSE, FORM_WISP, ROOF_Y } from './constants.js';
 import { mulberry32 } from './prng.js';
 import { createRun, applyCommand, scoreOf } from './rules.js';
 
@@ -11,7 +11,7 @@ export const THEMES = ['neon-grid', 'sunset-wire', 'void-pulse', 'mono-chrome', 
 function round2(v) { return Math.round(v * 100) / 100; }
 
 // Build a level from a seeded stream and a difficulty recipe.
-function buildLevel({ id, seed, speed, length, count, gateProb, gemProb, mastery, theme, tutorialFlags }) {
+export function buildLevel({ id, seed, speed, length, count, gateProb, gemProb, mastery, theme, tutorialFlags }) {
   const rng = mulberry32(seed >>> 0);
   const obstacles = [];
   const gems = [];
@@ -62,11 +62,88 @@ export function journeyLevel(index) { // index: 1..40
 }
 
 export function journeyCount() { return 40; }
+export const SKETCH_SLOTS = 8;
+const SKETCH_SPACING = 14;
+
+// Codes name a versioned course recipe. They reproduce geometry and speed
+// without inheriting the sender's progression, ranking, or run state.
+export function sharedCourseCode(level) {
+  if (level.version !== 1) return null;
+  const [kind, value] = level.id.split('-', 2);
+  if (kind === 'journey') return 'PJ1-J' + value + (level.heat ? 'H' + level.heat : '');
+  if (kind === 'drop') { const [, pack, n] = level.id.split('-'); return 'PJ1-K' + (DROPS.findIndex((d) => d.id === pack) + 1) + n; }
+  if (kind === 'practice') return 'PJ1-P' + value;
+  if (kind === 'learn') return 'PJ1-L' + value;
+  if (kind === 'challenge') return value === 'speed' ? 'PJ1-CS' : 'PJ1-CM';
+  if (kind === 'daily') return 'PJ1-D' + level.id.slice(6).replaceAll('-', '');
+  if (kind === 'sketch') return 'PJ1-X' + value;
+  return null;
+}
+
+export function sharedCourseLevel(input) {
+  const code = input.trim().toUpperCase();
+  if (code.startsWith('PJ1-X')) return sketchLevel(code.slice(5));
+  const drop = /^PJ1-K([1-9])([1-9])$/.exec(code);
+  if (drop) {
+    const pack = DROPS[Number(drop[1]) - 1];
+    return pack && Number(drop[2]) <= pack.stages ? dropLevel(Number(drop[1]), Number(drop[2])) : null;
+  }
+  const heat = /^PJ1-J([0-9]{1,2})H([1-5])$/.exec(code);
+  if (heat) return heatLevel(Number(heat[1]), Number(heat[2]));
+  const match = /^PJ1-(J|P|L|D|C)([0-9]{1,8}|[MS])$/.exec(code);
+  if (!match) return null;
+  const [, kind, value] = match;
+  const n = Number(value);
+  if (kind === 'J' && n >= 1 && n <= 40 && String(n) === value) return journeyLevel(n);
+  if (kind === 'P' && n >= 1 && n <= 5 && String(n) === value) return practiceLevel(n);
+  if (kind === 'L' && n >= 1 && n <= 3 && String(n) === value) return tutorialLevel(n);
+  if (kind === 'C' && (value === 'M' || value === 'S')) return challengeLevel(value === 'S' ? 'speed' : 'moves');
+  if (kind === 'D' && /^\d{8}$/.test(value)) {
+    const date = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6)}`;
+    const parsed = new Date(`${date}T00:00:00Z`);
+    if (Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date) return dailyLevel(date);
+  }
+  return null;
+}
+
+export function sketchCode(slots) {
+  const finish = slots.indexOf('F');
+  if (finish < 0 || slots.length !== SKETCH_SLOTS) return null;
+  const layout = slots.slice(0, finish + 1).join('');
+  return validSketch(layout) ? 'PJ1-X' + layout : null;
+}
+
+function validSketch(layout) {
+  return layout.length <= SKETCH_SLOTS && /^[.SGJ]*F$/.test(layout);
+}
+
+function sketchLevel(layout) {
+  if (!validSketch(layout)) return null;
+  const length = layout.length * SKETCH_SPACING;
+  const speed = 10;
+  const level = {
+    id: 'sketch-' + layout, version: CONTENT_VERSION, seed: seedFor('pulse-sketch|' + layout),
+    speed, length, theme: 'neon-grid', par: Math.ceil(length / speed),
+    tutorialFlags: null, mastery: false, obstacles: [], gems: [], checkpoints: [],
+  };
+  for (let i = 0; i < layout.length - 1; i++) {
+    const x = (i + 1) * SKETCH_SPACING;
+    const tile = layout[i];
+    if (tile === 'S') level.obstacles.push({ x, kind: 'low' });
+    if (tile === 'G') level.obstacles.push({ x, kind: 'gate' });
+    if (tile === 'J') level.gems.push({ x, y: 1 });
+  }
+  for (let x = 30; x < length - 5; x += 30) level.checkpoints.push(x);
+  return level;
+}
 
 // Daily level: one immutable seed per UTC day.
 export function dailySeedFor(dateString) { // 'YYYY-MM-DD'
+  return seedFor('pulse-daily|' + dateString);
+}
+
+function seedFor(s) {
   let h = 2166136261 >>> 0;
-  const s = 'pulse-daily|' + dateString;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0;
   }
@@ -148,6 +225,94 @@ export function tutorialLevel(lesson) { // 1..3
   };
 }
 
+// --- Same course, five heats ----------------------------------------------------
+// A cleared Journey stage retimed: the same slabs, gates and gems at five run
+// speeds, slow chart (1) to dense (5). Heat 3 is the stage itself.
+export const HEAT_SPEEDS = [0.8, 0.9, 1, 1.12, 1.25];
+export function heatLevel(index, heat) {
+  const n = Math.min(Math.max(1, index | 0), 40);
+  const h = Math.min(Math.max(1, heat | 0), 5);
+  const base = journeyLevel(n);
+  const speed = round2(base.speed * HEAT_SPEEDS[h - 1]);
+  return {
+    ...base, id: h === 3 ? base.id : base.id + '-h' + h, speed, heat: h,
+    par: Math.round((base.length / speed) * 1.05), mastery: false,
+  };
+}
+
+// --- New course drops --------------------------------------------------------------
+// Free packs of stages that arrive on a schedule (UTC date). Each pack teaches
+// one new piece: gravity gates (flip), the wisp third form with its beams,
+// the Gatekeeper finale, and a remix of all three.
+export const DROPS = [
+  { id: 'flip', date: '2026-11-21', stages: 3, name: 'Flip drop' },
+  { id: 'wisp', date: '2026-11-28', stages: 3, name: 'Wisp drop' },
+  { id: 'keeper', date: '2026-12-05', stages: 3, name: 'Gatekeeper drop' },
+  { id: 'remix', date: '2026-12-12', stages: 3, name: 'Remix drop' },
+];
+const GATEKEEPER_PATTERN = ['low', 'gate', 'low', 'low', 'gate', 'low'];
+
+/** The packs that have arrived by `today` (YYYY-MM-DD). */
+export function dropsArrived(today) { return DROPS.filter((d) => d.date <= today); }
+
+export function dropLevel(packIndex, n) { // packIndex 1..4, n 1..3
+  const pack = DROPS[Math.min(Math.max(1, packIndex | 0), DROPS.length) - 1];
+  const stage = Math.min(Math.max(1, n | 0), pack.stages);
+  const rng = mulberry32(31000 + DROPS.indexOf(pack) * 977 + stage * 61);
+  const speed = round2(11 + stage * 0.8 + DROPS.indexOf(pack) * 0.3);
+  const gap = Math.ceil(speed * 1.2) + 4;
+  const feat = {
+    flip: pack.id === 'flip' || pack.id === 'remix',
+    wisp: pack.id === 'wisp' || pack.id === 'remix',
+    keeper: pack.id === 'keeper' || pack.id === 'remix',
+  };
+  const obstacles = [];
+  const gems = [];
+  const count = 7 + stage * 2;
+  let x = 18, roof = false, sinceFlip = 0;
+  for (let i = 0; i < count; i++) {
+    if (feat.flip && i > 0 && i % 3 === 0) {
+      x += 8;
+      obstacles.push({ x: round2(x), kind: 'flip' });
+      roof = !roof;
+      x += 24; // room to cross to the other surface before the next piece
+      sinceFlip = 0;
+    }
+    let kind = 'low';
+    const roll = rng();
+    if (feat.wisp && roll < 0.35) kind = 'beam';
+    else if (roll < 0.6) kind = 'gate';
+    const o = { x: round2(x), kind };
+    if (roof) o.roof = true;
+    obstacles.push(o);
+    if (rng() < 0.5) gems.push({ x: round2(x), y: roof ? ROOF_Y - 2.0 : 2.0 });
+    x += gap + Math.floor(rng() * gap * 0.6);
+    sinceFlip += 1;
+  }
+  let gatekeeper = false;
+  if (feat.keeper) {
+    // the Gatekeeper's wall: a fixed pattern of slabs and gates on the last stretch
+    gatekeeper = true;
+    x += 6;
+    const wall = feat.flip && roof ? GATEKEEPER_PATTERN : GATEKEEPER_PATTERN;
+    for (const kind of wall) {
+      const o = { x: round2(x), kind };
+      if (roof) o.roof = true;
+      obstacles.push(o);
+      x += gap;
+    }
+  }
+  const length = Math.ceil(x + 22);
+  const checkpoints = [];
+  for (let c = 30; c < length - 5; c += 30) checkpoints.push(c);
+  return {
+    id: 'drop-' + pack.id + '-' + stage, version: CONTENT_VERSION, seed: 31000 + DROPS.indexOf(pack) * 977 + stage * 61,
+    speed, length, theme: THEMES[(DROPS.indexOf(pack) + stage) % THEMES.length], par: Math.round((length / speed) * 1.05),
+    tutorialFlags: null, mastery: false, tri: feat.wisp, gatekeeper, drop: { pack: pack.id, stage },
+    obstacles, gems, checkpoints,
+  };
+}
+
 // --- Offline validator -----------------------------------------------------
 
 // Greedy deterministic solver: jump low obstacles, phase through gates.
@@ -160,7 +325,9 @@ export function solveLevel(level, maxTicks) {
     const next = level.obstacles[state.obstacleIndex];
     if (next) {
       const gap = next.x - state.x;
-      if (next.kind === 'gate' && gap < 0.6 * state.speed && state.form !== 2) {
+      if (next.kind === 'gate' && gap < 0.6 * state.speed && state.form === FORM_PULSE) {
+        cmd = 'form';
+      } else if (next.kind === 'beam' && gap < 0.3 * state.speed && state.form !== FORM_WISP) {
         cmd = 'form';
       } else if (next.kind === 'low' && state.grounded && gap <= 0.37 * state.speed && gap > 0) {
         cmd = 'jump';

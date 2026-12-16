@@ -7,7 +7,7 @@
 import {
   STEP_SECONDS, GRAVITY, JUMP_VELOCITY, GROUND_Y, PLAYER_RADIUS, START_X,
   OBSTACLE_HALF_WIDTH, GEM_RADIUS, LOW_HEIGHT, GATE_HEIGHT, GEM_Y,
-  FORM_PULSE, FORM_NOVA,
+  FORM_PULSE, FORM_NOVA, FORM_WISP, WISP_RADIUS, WISP_TICKS, BEAM_CLEARANCE, ROOF_Y,
   SCORE_PER_CHECKPOINT, SCORE_PER_GEM, SCORE_FINISH_BONUS,
   SCORE_ATTEMPT_PENALTY, MAX_ATTEMPT_PENALTY, CONTENT_VERSION,
 } from './constants.js';
@@ -31,7 +31,7 @@ export function checkLevelShape(level) {
   if (level.obstacles.length > 2000 || level.gems.length > 2000) return 'too-many-items';
   for (const o of level.obstacles) {
     if (typeof o.x !== 'number' || !Number.isFinite(o.x)) return 'bad-obstacle-x';
-    if (o.kind !== 'low' && o.kind !== 'gate') return 'bad-obstacle-kind';
+    if (!['low', 'gate', 'beam', 'flip'].includes(o.kind)) return 'bad-obstacle-kind';
   }
   return null;
 }
@@ -60,6 +60,9 @@ export function createRun(level, attempts = 0) {
     gemsCollected: 0,
     jumpsUsed: 0,
     formsUsed: 0,
+    gdir: 1, // 1: the floor is below; -1: a gravity gate carried the runner to the roof
+    wisp: 0, // ticks left in the wisp form
+    tri: !!level.tri, // the level's form button also reaches the wisp
     obstacleIndex: 0, // next obstacle to test (sorted by x)
     gemIndex: 0,
     elapsed: 0,
@@ -108,21 +111,28 @@ export function applyCommand(state, level, type) {
 
   // Input.
   if (type === 'jump' && s.grounded) {
-    s.vy = JUMP_VELOCITY;
+    s.vy = JUMP_VELOCITY * s.gdir;
     s.grounded = false;
     s.jumpsUsed += 1;
   } else if (type === 'form') {
-    s.form = s.form === FORM_PULSE ? FORM_NOVA : FORM_PULSE;
+    if (!s.tri) s.form = s.form === FORM_PULSE ? FORM_NOVA : FORM_PULSE;
+    else if (s.form === FORM_PULSE) s.form = FORM_NOVA;
+    else if (s.form === FORM_NOVA) { s.form = FORM_WISP; s.wisp = WISP_TICKS; }
+    else { s.form = FORM_PULSE; s.wisp = 0; }
     s.formsUsed += 1;
   }
+  if (s.form === FORM_WISP && type !== 'form' && --s.wisp <= 0) { s.form = FORM_PULSE; s.wisp = 0; }
+  const r = s.form === FORM_WISP ? WISP_RADIUS : PLAYER_RADIUS;
+  const floor = s.gdir === 1 ? GROUND_Y + r : ROOF_Y - r;
 
   // Integrate.
   s.x += s.speed * dt;
-  if (!s.grounded) {
-    s.vy += GRAVITY * dt;
+  if (s.grounded) s.y = floor;
+  else {
+    s.vy += GRAVITY * s.gdir * dt;
     s.y += s.vy * dt;
-    if (s.y <= GROUND_Y + PLAYER_RADIUS) {
-      s.y = GROUND_Y + PLAYER_RADIUS;
+    if (s.gdir === 1 ? s.y <= floor : s.y >= floor) {
+      s.y = floor;
       s.vy = 0;
       s.grounded = true;
     }
@@ -131,20 +141,31 @@ export function applyCommand(state, level, type) {
   // Obstacle collisions (each obstacle tested exactly once, when passed).
   while (s.obstacleIndex < level.obstacles.length) {
     const o = level.obstacles[s.obstacleIndex];
-    if (s.x < o.x - OBSTACLE_HALF_WIDTH - PLAYER_RADIUS) break;
+    if (o.kind === 'flip') { // a gravity gate: no collision; it turns the floor over once passed
+      if (s.x < o.x) break;
+      s.gdir = -s.gdir;
+      s.grounded = false;
+      s.vy = 0;
+      s.obstacleIndex += 1;
+      continue;
+    }
+    if (s.x < o.x - OBSTACLE_HALF_WIDTH - r) break;
     const x0 = o.x - OBSTACLE_HALF_WIDTH, x1 = o.x + OBSTACLE_HALF_WIDTH;
-    const h = o.kind === 'gate' ? GATE_HEIGHT : LOW_HEIGHT;
-    if (circleRect(s.x, s.y, PLAYER_RADIUS, x0, x1, GROUND_Y, GROUND_Y + h)) {
+    const h = o.kind === 'low' ? LOW_HEIGHT : GATE_HEIGHT;
+    const lo = o.kind === 'beam' ? BEAM_CLEARANCE : 0;
+    // an obstacle stands on the surface the runner runs on when it is passed
+    const y0 = o.roof ? ROOF_Y - h : GROUND_Y + lo, y1 = o.roof ? ROOF_Y - lo : GROUND_Y + h;
+    if (circleRect(s.x, s.y, r, x0, x1, y0, y1)) {
       const phased = o.kind === 'gate' && s.form === FORM_NOVA;
       if (!phased) {
         s.phase = 'dead';
-        s.terminalReason = o.kind === 'gate' ? 'hit-gate' : 'hit-low';
+        s.terminalReason = o.kind === 'low' ? 'hit-low' : o.kind === 'beam' ? 'hit-beam' : 'hit-gate';
         s.tick += 1;
         s.elapsed = s.tick * STEP_SECONDS;
         return s;
       }
     }
-    if (s.x > o.x + OBSTACLE_HALF_WIDTH + PLAYER_RADIUS) s.obstacleIndex += 1;
+    if (s.x > o.x + OBSTACLE_HALF_WIDTH + r) s.obstacleIndex += 1;
     else break;
   }
 
@@ -199,7 +220,7 @@ export function serializeState(state) {
     state.speed, state.length, state.attempts, state.checkpointsPassed,
     state.gemsCollected, state.jumpsUsed, state.formsUsed,
     state.obstacleIndex, state.gemIndex,
-  ].join('|');
+  ].concat(state.gdir === -1 || state.tri ? [state.gdir, state.wisp, state.tri ? 1 : 0] : []).join('|');
 }
 
 export function hashState(state) {

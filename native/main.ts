@@ -28,7 +28,7 @@ import { clipboard, frame, levelSettings, onFixedUpdate, onPreferencesChange, on
 import { isDown, onAction, onPointerButton, onTouch, primaryPointer } from "starhermit:input";
 import * as ui from "starhermit:ui";
 import { onSessionEnded, requestSignIn } from "starhermit:platform";
-import { C, Levels, Progress, Rules, type Level, type RunState, type Score } from "./game.ts";
+import { C, Chart, Icons, Levels, Marks, Progress, Rules, type Level, type RunState, type Score, type SketchTile, type StripAction, type Track } from "./game.ts";
 import * as audio from "./audio.ts";
 import { N, S, T } from "./i18n.ts";
 import * as platform from "./platform.ts";
@@ -37,9 +37,9 @@ import * as render from "./render.ts";
 import { drawScreens } from "./screens.ts";
 import { applyContrast, initStyles } from "./style.ts";
 
-export type Screen = "title" | "modes" | "journey" | "practice" | "challenge" | "pause" | "results" | "help" | "settings";
+export type Screen = "title" | "modes" | "journey" | "practice" | "challenge" | "shared" | "sketch" | "drops" | "looks" | "pause" | "results" | "help" | "settings";
 export type Machine = "title" | "countdown" | "active" | "paused" | "resolving" | "results";
-export type Mode = "learn" | "journey" | "daily" | "practice" | "challenge";
+export type Mode = "learn" | "journey" | "daily" | "practice" | "challenge" | "shared" | "sketch" | "heat" | "drop";
 export interface Results {
   headline: () => string;
   score: Score;
@@ -47,6 +47,9 @@ export interface Results {
   lines: (() => string)[];
   canNext: boolean;
   daily: boolean;
+  courseCode: string | null;
+  /** Heats the cleared Journey stage can be replayed at (the stage number), else 0. */
+  heatStage: number;
 }
 
 export const app = {
@@ -62,6 +65,8 @@ export const app = {
   modeArg: null as number | string | null,
   level: null as Level | null,
   state: null as RunState | null,
+  /** Practice mark: a grounded snapshot that a retry resumes from (null: start over). */
+  mark: null as RunState | null,
   prev: null as RunState | null,
   attempts: 0,
   dailyDate: "",
@@ -70,6 +75,13 @@ export const app = {
   lb: null as platform.Posted | "posting" | null,
   board: null as platform.BoardRow[] | "none" | null,
   accountNote: null as (() => string) | null,
+  /** Every jump and form change of the course, in order (the beat strip), and its track. */
+  strip: [] as StripAction[],
+  track: null as Track | null,
+  courseInput: "",
+  invalidCourse: false,
+  sketch: Array.from({ length: Levels.SKETCH_SLOTS }, (): SketchTile => "."),
+  sketchTool: "S" as SketchTile,
 };
 let queued: "jump" | "form" | null = null;
 let countdownTicks = 0;
@@ -108,6 +120,10 @@ export function show(screen: Screen | null, focus: string | null = null): void {
 const FIRST: Partial<Record<Screen, string>> = {
   title: "btn-play", modes: "mode-learn", journey: "stage-1", practice: "diff-1", challenge: "challenge-moves",
   pause: "btn-resume", results: "btn-retry", help: "btn-back", settings: "set-leftHanded",
+  shared: "course-field",
+  sketch: "sketch-tool-S",
+  drops: "btn-back",
+  looks: "icon-0",
 };
 /** A screen, focusing its first control (none on touch devices: a later Enter must not press it). */
 export function open(screen: Screen): void {
@@ -118,7 +134,7 @@ export function openOverlay(screen: "help" | "settings"): void {
   click();
   const cur = app.screen;
   app.back = cur === "pause" || cur === "results" || cur === "title" ? cur
-    : cur === "modes" || cur === "journey" || cur === "practice" || cur === "challenge" ? "modes" : "title";
+    : cur === "modes" || cur === "journey" || cur === "practice" || cur === "challenge" || cur === "drops" ? "modes" : "title";
   open(screen);
 }
 export function overlayBack(): void { click(); open(app.back); }
@@ -126,11 +142,15 @@ export function leaveToTitle(): void {
   click();
   app.machine = "title";
   app.state = null;
+  audio.stopTrack();
   open("title");
 }
 
 // ------------------------------------------------------------------ the run
-function pickLevel(m: Mode, arg: number | string | null): Level {
+function pickLevel(m: Mode, arg: number | string | null): Level | null {
+  if (m === "shared" || m === "sketch") return Levels.sharedCourseLevel(String(arg ?? ""));
+  if (m === "heat") { const [n, h] = String(arg).split(":").map(Number); return Levels.heatLevel(n || 1, h || 3); }
+  if (m === "drop") { const [pk, n] = String(arg).split(":").map(Number); return Levels.dropLevel(pk || 1, n || 1); }
   if (m === "journey") return Levels.journeyLevel(Number(arg) || progress().journeyUnlocked);
   if (m === "daily") return Levels.dailyLevel(app.dailyDate);
   if (m === "practice") return Levels.practiceLevel(Number(arg) || 1);
@@ -147,11 +167,21 @@ export function startRun(m: Mode, arg: number | string | null = null, keepAttemp
   if (m === "practice" && !arg) arg = 1;
   if (m === "challenge" && !arg) arg = "moves";
   if (m === "daily") app.dailyDate = today();
+  const level = pickLevel(m, arg);
+  if (!level) { app.invalidCourse = true; return; }
   app.mode = m; app.modeArg = arg;
-  app.level = pickLevel(m, arg);
-  if (!keepAttempts) app.attempts = 0;
-  app.state = Rules.createRun(app.level, app.attempts);
+  app.level = level;
+  if (!keepAttempts) { app.attempts = 0; app.mark = null; }
+  // a Practice retry resumes from the mark; every other start is from the beginning
+  app.state = m === "practice" && keepAttempts
+    ? Marks.resumeRun(app.level, app.mark, app.attempts)
+    : Rules.createRun(app.level, app.attempts);
   app.prev = app.state;
+  audio.stopTrack();
+  app.strip = Chart.beatStrip(level);
+  app.track = Chart.trackFor(level);
+  audio.prepareTrack(app.track, platform.options.timingOffset);
+  applyIcon();
   queued = null;
   app.results = null;
   app.lb = null;
@@ -168,7 +198,57 @@ export function nextStage(): void {
   click();
   const m = app.mode, lv = app.level;
   if (!m || !lv) return;
+  if (m === "drop") { const [pk, n] = String(app.modeArg).split(":").map(Number); startRun(m, `${pk}:${(n ?? 1) + 1}`); return; }
   startRun(m, m === "learn" ? lv.tutorialFlags!.lesson + 1 : Number(app.modeArg) + 1);
+}
+/** Results of a cleared Journey stage: the same course at heat 1 to 5, unranked. */
+export function playHeat(stage: number, heat: number): void { click(); startRun("heat", `${stage}:${heat}`); }
+export function openDrops(): void { click(); open("drops"); }
+export function playDrop(pack: number, n: number): void { click(); startRun("drop", `${pack}:${n}`); }
+export function openLooks(): void { click(); open("looks"); }
+/** The runner look in use: the chosen icon if earned. */
+export function applyIcon(): void { render.setIcon(Icons.activeIcon(progress(), platform.options.runnerIcon)); }
+export function chooseLook(index: number): void {
+  if (!Icons.iconUnlocked(progress(), index)) return;
+  click();
+  platform.setOption("runnerIcon", index);
+}
+export function stepTimingOffset(delta: number): void {
+  click();
+  platform.setOption("timingOffset", Math.max(-100, Math.min(100, platform.options.timingOffset + delta)));
+}
+/** Practice: remember the grounded state; the next retry resumes there. */
+export function dropPracticeMark(): void {
+  if (app.mode !== "practice" || app.machine !== "active" || app.screen !== null || !app.state) return;
+  const mark = Marks.dropMark(app.state);
+  if (mark) { app.mark = mark; audio.event("checkpoint"); }
+}
+export function openSharedCourses(): void {
+  click();
+  app.courseInput = "";
+  app.invalidCourse = false;
+  open("shared");
+}
+export function playSharedCourse(): void {
+  click();
+  startRun("shared", app.courseInput.trim().toUpperCase());
+}
+export function copyCourseCode(code: string): void {
+  click();
+  try { clipboard.writeText(code); } catch { /* the code is visible on the results screen */ }
+}
+export function placeSketchTile(index: number): void {
+  click();
+  const tile = app.sketchTool;
+  if (tile === "F") {
+    const oldFinish = app.sketch.indexOf("F");
+    if (oldFinish >= 0) app.sketch[oldFinish] = ".";
+  }
+  app.sketch[index] = tile;
+}
+export function playSketch(): void {
+  const code = Levels.sketchCode(app.sketch);
+  if (code) { click(); startRun("sketch", code); }
 }
 /** A mode card's Play (onMode): Learn starts the first unfinished lesson, Daily starts at once, the rest pick a stage first. */
 export function chooseMode(m: Mode, arg?: number | string): void {
@@ -220,6 +300,7 @@ function stepOnce(): void {
   if (s.checkpointsPassed > s0.checkpointsPassed) audio.event("checkpoint");
   if (s.gemsCollected > s0.gemsCollected) audio.event("gem");
   if (s.phase !== "active") {
+    audio.stopTrack();
     app.machine = "resolving";
     resolveTicks = 0;
     if (s.phase === "won") audio.event("win");
@@ -227,6 +308,9 @@ function stepOnce(): void {
   }
 }
 
+export const LOOK_NAMES: Record<string, string> = {
+  spark: N("Spark"), cube: N("Cube"), prism: N("Prism"), ring: N("Ring"), comet: N("Comet"), shard: N("Shard"), crown: N("Crown"), nova: N("Nova look"),
+};
 const ACH_LABELS: Record<string, string> = {
   "first-clear": N("First Clear"), "journey-complete": N("Journey Complete"), "tutorial-graduate": N("Tutorial Graduate"),
   "oof": N("Oof"), "streak-7": N("Seven-Day Pulse"),
@@ -262,8 +346,18 @@ function finishRun(): void {
   const won = s.phase === "won";
   if (!won) app.attempts += 1;
   const failReason = challengeFailed(level, s);
+  const lines0: (() => string)[] = [];
   const p = progress();
+  const looksBefore = Icons.ICONS.map((_, i) => Icons.iconUnlocked(p, i));
   if (won) {
+    if (mode === "heat") {
+      const [n, h] = String(app.modeArg).split(":");
+      p.heatCleared[`journey-${n}-h${h}`] = true;
+      platform.saveNow();
+    } else if (mode === "drop") {
+      p.dropCleared[level.id] = true;
+      platform.saveNow();
+    }
     if (mode === "journey") {
       const idx = Number(app.modeArg) || p.journeyUnlocked;
       const best = p.journeyBest[level.id];
@@ -282,17 +376,30 @@ function finishRun(): void {
       if (Progress.dailyStreak(p.dailyBest, today()) >= 7) unlockAch("streak-7");
     }
   }
-  if (s.jumpsUsed + s.formsUsed === 0 && s.phase === "dead") unlockAch("oof");
+  if (mode !== "shared" && mode !== "sketch" && s.jumpsUsed + s.formsUsed === 0 && s.phase === "dead") unlockAch("oof");
 
+  Icons.ICONS.forEach((icon, i) => {
+    if (!looksBefore[i] && Icons.iconUnlocked(p, i)) {
+      const name = icon.id;
+      lines0.push(() => T("New runner look: {name}.", { name: T(LOOK_NAMES[name]!) }));
+    }
+  });
   const key = won && !failReason ? N("STAGE CLEAR!") : won ? N("CLEAR — CHALLENGE FAILED") : N("WIPED OUT");
-  const lines: (() => string)[] = [];
+  const lines: (() => string)[] = lines0;
   if (failReason) lines.push(failReason);
+  if (s.phase === "dead") {
+    const why = s.terminalReason === "hit-gate" ? N("You hit a gate: change to NOVA before it.") : s.terminalReason === "hit-beam" ? N("You hit a beam: change form until the wisp, which slips under it.") : N("You hit a slab: jump earlier.");
+    lines.push(() => T(why));
+  }
   const vars = { t: s.elapsed.toFixed(1), jumps: s.jumpsUsed, forms: s.formsUsed };
   lines.push(() => T("Time {t}s · {jumps} jumps · {forms} form changes", vars));
   const best = mode === "journey" ? p.journeyBest[level.id] : mode === "daily" ? p.dailyBest[app.dailyDate] : undefined;
   const canNext = won && !failReason && ((mode === "journey" && Number(app.modeArg) < 40) || (mode === "learn" && level.tutorialFlags!.lesson < 3));
   const daily = mode === "daily" && won && platform.signedIn();
-  app.results = { headline: () => T(key), score, best: best ?? null, lines, canNext, daily };
+  const courseCode = won && !failReason ? Levels.sharedCourseCode(level) : null;
+  const canNextDrop = mode === "drop" && won && !failReason && Number(String(app.modeArg).split(":")[1]) < 3;
+  const heatStage = mode === "journey" && won && !failReason ? Number(app.modeArg) : mode === "heat" && won ? Number(String(app.modeArg).split(":")[0]) : 0;
+  app.results = { headline: () => T(key), score, best: best ?? null, lines, canNext: canNext || canNextDrop, daily, courseCode, heatStage };
   open("results");
   announce(T("{headline}. Total score {n}.", { headline: T(key), n: score.total }), true);
   // signed in: Journey, Daily and Challenge runs (cleared or wiped out) post their total; the results show the rank
@@ -318,6 +425,7 @@ export function leaderboardLine(): string | null {
 export function pauseGame(): void {
   if (app.machine !== "active" && app.machine !== "countdown") return;
   pausedFrom = app.machine;
+  audio.stopTrack();
   app.machine = "paused";
   open("pause");
 }
@@ -381,6 +489,7 @@ onAction((e) => {
     else pauseGame(); // a no-op unless a run is counting down or active
     return;
   }
+  if (e.action === "mark") { dropPracticeMark(); return; }
   if ((e.action === "jump" || e.action === "form") && app.machine === "active" && app.screen === null) {
     // game keys must not also walk or activate the UI focus over the HUD
     ui.setFocus(null);
@@ -396,7 +505,11 @@ function applyLook(): void {
   lookKey = f.level;
   render.applyLook(lookFor(levelSettings(f.level)));
 }
-function applyOptions(): void { render.setTimingAssist(platform.options.timingAssist); }
+function applyOptions(): void {
+  render.setTimingAssist(platform.options.timingAssist);
+  render.setTimingOffset(platform.options.timingOffset);
+  applyIcon();
+}
 
 onStart(() => {
   showCursor();
@@ -432,7 +545,11 @@ onFixedUpdate(() => {
     if (++countdownTicks >= 60) {
       countdownTicks = 0;
       app.countdown -= 1;
-      if (app.countdown <= 0) { app.machine = "active"; announce(T("Go!"), true); }
+      if (app.countdown <= 0) {
+        app.machine = "active";
+        if (app.track && app.state && app.state.tick === 0) audio.startTrack(app.track, platform.options.timingOffset);
+        announce(T("Go!"), true);
+      }
     }
   } else if (app.machine === "active") stepOnce();
   else if (app.machine === "resolving") {
@@ -466,7 +583,12 @@ onRender(__l10nRender((alpha) => {
   drawScreens();
   pointerInput();
   const f = frame();
-  const beat = (f.time / audio.BEAT_SECONDS) % 1;
+  let beat = (f.time / audio.BEAT_SECONDS) % 1;
+  if (app.track && app.state && app.machine !== "countdown") {
+    // the course's own beat, from the run clock (so the pulse lands with the actions)
+    const t = (app.state.tick + (app.machine === "active" ? Math.min(1, Math.max(0, alpha)) : 0)) * C.STEP_SECONDS - app.track.offset - platform.options.timingOffset / 1000;
+    beat = ((t * app.track.bpm / 60) % 1 + 1) % 1;
+  }
   const run = app.state && (app.machine === "countdown" || app.machine === "active" || app.machine === "paused" || app.machine === "resolving");
   if (run) {
     render.tick(frameDt);

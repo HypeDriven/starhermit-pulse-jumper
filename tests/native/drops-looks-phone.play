@@ -1,0 +1,31 @@
+# viewport 390x844@3
+until 300 Pulse Jumper
+frames 15
+touch =Runner looks
+until 120 Clear stages to earn new silhouettes
+frames 10
+expect Clear Journey stage 3
+save looks
+touch =Back
+until 120 Progress
+frames 10
+touch =New drops
+until 120 A free pack of stages arrives every week
+frames 10
+expect Flip drop
+expect Gatekeeper drop
+save drops
+touch =Back
+until 120 Choose a mode
+frames 10
+touch =Back
+until 120 Progress
+frames 10
+touch =Settings
+until 120 Open Options
+frames 10
+expect Timing offset: 0 ms
+touch =Later
+frames 10
+expect Timing offset: +20 ms
+save offset

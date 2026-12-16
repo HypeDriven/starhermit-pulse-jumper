@@ -12,8 +12,8 @@ cover=cover.jpg
 launch=index.html
 engine.api=1
 engine.entry=native/main.ts
-engine.version=1.55.0
-engine.minor=55
+engine.version=1.62.0
+engine.minor=62
 engine.pipelines=async
 engine.capabilities=platform,storage,clipboard
 engine.ray_tracing=auto
@@ -25,6 +25,8 @@ engine.textures.compress=bc
 control.jump=Space+ArrowUp+KeyW | Jump
 control.form=KeyF+ArrowDown+KeyS | Change form
 control.pause=Escape+KeyP | Pause / resume
+control.mark=KeyM | Practice mark
+engine.group.mark=Running
 engine.group.jump=Running
 engine.group.pause=Run
 
@@ -33,6 +35,7 @@ engine.group.pause=Run
 engine.gamepad.jump=South+DpadUp+LeftStickUp
 engine.gamepad.form=East+West+DpadDown+LeftStickDown
 engine.gamepad.pause=Start
+engine.gamepad.mark=North
 
 # Game language (saved per player); Automatic follows the account/device.
 control.localization=F2 | Language

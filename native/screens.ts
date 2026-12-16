@@ -37,12 +37,14 @@ import { afterRender, frame } from "starhermit:engine";
 import { bindings } from "starhermit:input";
 import * as draw from "starhermit:draw";
 import * as ui from "starhermit:ui";
-import { C, Levels, Rules } from "./game.ts";
+import { C, Icons, Levels, Rules, type SketchTile } from "./game.ts";
 import { N, S, T } from "./i18n.ts";
 import * as platform from "./platform.ts";
 import {
   app, chooseMode, copyInvite, hudRects, leaderboardLine, leaveToTitle, nextStage, objectiveText, open, openOverlay,
   overlayBack, pauseGame, progress, resumeGame, retry, signIn, startRun, today, touchActed, touchOnly, queueAction, click,
+  dropPracticeMark, openSharedCourses, playSharedCourse, playHeat, openDrops, playDrop, openLooks, chooseLook, stepTimingOffset, LOOK_NAMES, copyCourseCode,
+  placeSketchTile, playSketch,
 } from "./main.ts";
 
 // ------------------------------------------------------------------ layout
@@ -131,6 +133,10 @@ function drawScreensImmediate(): void {
       case "journey": page("journey", L, journeyScreen, 620); break;
       case "practice": page("practice", L, practiceScreen, 640); break;
       case "challenge": page("challenge", L, challengeScreen, 640); break;
+      case "shared": page("shared", L, sharedCoursesScreen, 480); break;
+      case "sketch": page("sketch", L, sketchScreen, 600); break;
+      case "drops": page("drops", L, dropsScreen, 640); break;
+      case "looks": page("looks", L, looksScreen, 600); break;
       case "pause": page("pause", L, pauseScreen, 480); break;
       case "results": page("results", L, resultsScreen, 720); break;
       case "help": page("help", L, helpScreen, 940); break;
@@ -180,6 +186,9 @@ function titleCore(w: number): void {
     { id: "btn-daily", text: T("Daily"), act: () => chooseMode("daily") },
     { id: "btn-journey", text: T("Journey"), act: () => chooseMode("journey") },
     { id: "btn-learn", text: T("Learn"), act: () => chooseMode("learn") },
+    { id: "btn-shared", text: T("Shared courses"), act: openSharedCourses },
+    { id: "btn-drops", text: T("New drops"), act: openDrops },
+    { id: "btn-looks", text: T("Runner looks"), act: openLooks },
     { id: "btn-help", text: T("Help"), act: () => openOverlay("help") },
     { id: "btn-settings", text: T("Settings"), act: () => openOverlay("settings") },
   ];
@@ -267,6 +276,7 @@ function modesScreen(w: number): void {
     { id: "mode-daily", title: T("Daily"), text: T("One shared seed per UTC day. Ranked on the leaderboard."), act: () => chooseMode("daily") },
     { id: "mode-practice", title: T("Practice"), text: T("Pick a difficulty 1–5. Unranked, restart freely."), act: () => chooseMode("practice") },
     { id: "mode-challenge", title: T("Challenge"), text: T("Constrained variants: a move-limit course and a speed course. Unranked."), act: () => chooseMode("challenge") },
+    { id: "mode-drops", title: T("New drops"), text: T("Free stage packs that arrive every week: gravity gates, the wisp form, the Gatekeeper. Unranked."), act: openDrops },
   ]);
   backButton("btn-back", () => { click(); open("title"); });
 }
@@ -317,6 +327,120 @@ function challengeScreen(w: number): void {
     { id: "challenge-speed", title: T("Speed Target"), text: T("Maximum speed course. Finish in 19 seconds or better."), act: () => chooseMode("challenge", "speed") },
   ]);
   backButton("btn-back", () => { click(); open("modes"); });
+}
+
+function sharedCoursesScreen(w: number): void {
+  heading("screen-title", T("Shared courses"), w, "shared-heading");
+  para(T("Paste or type a course code to run the same course unranked."), w, "subtitle");
+  const label = T("Course code");
+  const input = ui.id("course-field").textField(label, app.courseInput, { width: Math.min(240, w), maxChars: 16, placeholder: "PJ1-J1", arrows: false });
+  if (input !== app.courseInput) {
+    app.courseInput = input;
+    app.invalidCourse = false;
+  }
+  if (ui.submitted(label) && fresh()) afterRender(playSharedCourse);
+  if (app.invalidCourse) para(T("Check the course code and try again."), w, "subtitle");
+  flow("shared-actions", [
+    { id: "btn-start-shared", text: T("Play"), style: "btn-primary", act: playSharedCourse },
+    { id: "btn-sketch", text: T("Course sketches"), act: () => { click(); open("sketch"); } },
+    { id: "btn-back", text: T("Back"), act: () => { click(); open("title"); } },
+  ], w);
+}
+
+const SKETCH_LABELS: Record<SketchTile, string> = {
+  "S": N("Slab"), "G": N("Gate"), "J": N("Gem"), "F": N("Finish"), ".": N("Empty"),
+};
+function sketchScreen(w: number): void {
+  heading("screen-title", T("Course sketches"), w, "sketch-heading");
+  para(T("Choose a piece, then tap a slot. The course ends at the finish."), w, "subtitle");
+  const tools: SketchTile[] = ["S", "G", "J", "F", "."];
+  flow("sketch-tools", tools.map((tile) => ({
+    id: `sketch-tool-${tile}`,
+    text: T(SKETCH_LABELS[tile]),
+    style: tile === app.sketchTool ? "btn-primary" : "btn-secondary",
+    act: () => { click(); app.sketchTool = tile; },
+  })), w, 8);
+  const slotWidth = Math.min(220, (w - 8) / 2);
+  const last = app.sketch.indexOf("F");
+  ui.column("sketch-grid", () => {
+    for (let i = 0; i < app.sketch.length; i += 2) {
+      ui.row(`sketch-row-${i}`, () => {
+        app.sketch.slice(i, i + 2).forEach((tile, col) => {
+          const index = i + col;
+          button({
+            id: `sketch-slot-${index + 1}`,
+            text: `${index + 1} · ${T(SKETCH_LABELS[tile])}`,
+            style: index === last ? "stage-mastery" : "stage",
+            act: () => placeSketchTile(index),
+          }, slotWidth);
+        });
+      }, { spacing: 8 });
+    }
+  }, { spacing: 8 });
+  if (last < 0) para(T("Place a finish to play."), w, "subtitle");
+  flow("sketch-actions", [
+    { id: "btn-play-sketch", text: T("Play sketch"), style: "btn-primary", disabled: last < 0, act: playSketch },
+    { id: "btn-back", text: T("Back"), act: openSharedCourses },
+  ], w);
+}
+
+function dropsScreen(w: number): void {
+  heading("screen-title", T("New drops"), w, "drops-heading");
+  para(T("A free pack of stages arrives every week. Cleared stages stay here."), w, "subtitle", "drops-note");
+  const p = progress();
+  const now = today();
+  const PACK_TEXT: Record<string, string> = {
+    flip: N("Gravity gates flip which way jump carries you. The button is still jump."),
+    wisp: N("FORM now reaches a third shape, the wisp, that slips under amber beams."),
+    keeper: N("Each course ends at the Gatekeeper's wall of slabs and gates."),
+    remix: N("Gravity gates, beams and the Gatekeeper's wall in one course."),
+  };
+  const PACK_NAME: Record<string, string> = {
+    flip: N("Flip drop"), wisp: N("Wisp drop"), keeper: N("Gatekeeper drop"), remix: N("Remix drop"),
+  };
+  Levels.DROPS.forEach((pack, pi) => {
+    const arrived = pack.date <= now;
+    ui.column(`drop-${pack.id}`, () => {
+      para(T(PACK_NAME[pack.id]!), w - 38, "card-heading", undefined, "start");
+      if (!arrived) { para(T("Arrives {date}", { date: pack.date }), w - 38, "card-text", `drop-${pack.id}-soon`, "start"); return; }
+      para(T(PACK_TEXT[pack.id]!), w - 38, "card-text", undefined, "start");
+      flow(`drop-${pack.id}-stages`, Array.from({ length: pack.stages }, (_, i) => {
+        const id = `drop-${pack.id}-${i + 1}`;
+        const done = p.dropCleared[id];
+        return {
+          id: `btn-${id}`, text: `${i + 1}${done ? " ✓" : ""}`,
+          name: `${T(PACK_NAME[pack.id]!)} — ${T("Stage {n}", { n: i + 1 })}${done ? `, ${T("cleared")}` : ""}`,
+          act: () => playDrop(pi + 1, i + 1),
+        };
+      }), w - 38, 8);
+    }, { style: "card", width: w, spacing: 8 });
+  });
+  backButton("btn-back", () => { click(); open("modes"); });
+}
+
+function looksScreen(w: number): void {
+  heading("screen-title", T("Runner looks"), w, "looks-heading");
+  para(T("Clear stages to earn new silhouettes and colors for the runner."), w, "subtitle", "looks-note");
+  const p = progress();
+  const chosen = Icons.activeIcon(p, platform.options.runnerIcon);
+  const HINT = (i: number): string => {
+    const need = Icons.ICONS[i]!.need;
+    if (need.kind === "journey") return T("Clear Journey stage {n}", { n: need.n ?? 0 });
+    if (need.kind === "lessons") return T("Finish the three lessons");
+    if (need.kind === "daily") return T("Clear a Daily");
+    if (need.kind === "heat") return T("Clear a stage at heat {n}", { n: need.n ?? 0 });
+    return "";
+  };
+  flow("looks-grid", Icons.ICONS.map((icon, i) => {
+    const open = Icons.iconUnlocked(p, i);
+    const name = T(LOOK_NAMES[icon.id]!);
+    return {
+      id: `icon-${i}`, text: open ? `${name}${i === chosen ? " ✓" : ""}` : `🔒 ${HINT(i)}`,
+      name: open ? `${name}${i === chosen ? `, ${T("selected")}` : ""}` : `${name}, ${T("Locked")}: ${HINT(i)}`,
+      style: i === chosen ? "btn-primary" : "btn-secondary", disabled: !open, act: () => chooseLook(i),
+    };
+  }), w, 8);
+  backButton("btn-back", () => { click(); open("title"); });
 }
 
 // ------------------------------------------------------------------ pause
@@ -377,9 +501,19 @@ function resultsScreen(w: number): void {
     }, { spacing: 6, width: w, align: "center" });
   }
   const list: Btn[] = [{ id: "btn-retry", text: T("Retry"), style: "btn-primary", act: retry }];
+  if (app.mode === "sketch") list.push({ id: "btn-edit-sketch", text: T("Edit sketch"), act: () => { click(); open("sketch"); } });
   if (R.canNext) list.push({ id: "btn-next", text: T("Next stage"), act: nextStage });
   list.push({ id: "btn-modes", text: T("Mode select"), act: () => { click(); open("modes"); } }, { id: "btn-title", text: T("Title"), act: leaveToTitle });
   flow("results-btns", list, w);
+  if (R.heatStage) {
+    para(T("Same course, five heats (unranked):"), w, "subtitle", "heat-note");
+    flow("heat-btns", [1, 2, 3, 4, 5].map((h) => ({ id: `btn-heat-${h}`, text: T("Heat {n}", { n: h }), act: () => playHeat(R.heatStage, h) })), w, 8);
+  }
+  if (R.courseCode) {
+    const code = R.courseCode;
+    para(`${T("Course code")} · ${code}`, w, "subtitle", "share-code");
+    button({ id: "btn-copy-course", text: T("Copy course code"), act: () => copyCourseCode(code) });
+  }
 }
 
 // ------------------------------------------------------------------ help
@@ -429,6 +563,12 @@ function settingsScreen(w: number): void {
     };
     check("leftHanded", N("Left-handed touch controls"));
     check("timingAssist", N("Timing assist (landing marker)"));
+    const off = platform.options.timingOffset;
+    para(T("Timing offset: {n} ms", { n: off > 0 ? `+${off}` : String(off) }), fw, "setting-label", "offset-label", "start");
+    flow("offset-btns", [
+      { id: "btn-offset-down", text: T("Earlier"), act: () => stepTimingOffset(-20), disabled: off <= -100 },
+      { id: "btn-offset-up", text: T("Later"), act: () => stepTimingOffset(20), disabled: off >= 100 },
+    ], fw, 8);
     para(T("Sound, graphics, language, reduced motion, high contrast and larger text are in the StarHermit Options."), fw, "setting-label", "options-note", "start");
     button({ id: "btn-options", text: T("Open Options"), act: () => { click(); __l10nOptions(); } });
   }, { spacing: 12, width: fw });
@@ -440,6 +580,18 @@ function countdownScreen(L: Layout): void {
   backdrop("screen", L);
   const size = Math.max(32, Math.min(60, L.lw * 0.07));
   ui.place("countdown", "center", () => ui.style(__l10nStyle("countdown"), __l10nStyle({ text: { size } })).id("countdown-text").label(String(Math.max(1, app.countdown))));
+  // the beat strip: every jump and form change on the way, in order
+  if (app.strip.length) {
+    const SYM = { jump: "J", pulse: "P", nova: "N", wisp: "W" } as const;
+    const w = Math.min(560, L.lw - 32);
+    ui.place("beat-strip", { anchor: "bottom", y: L.short ? 70 : 150 }, () => {
+      ui.column("beat-strip-col", () => {
+        para(T("Beat strip"), w, "subtitle", "strip-title");
+        para(app.strip.map((a) => SYM[a.action]).join(" "), w, "card-text", "strip-actions");
+        para(T("Strip letters: J jump, N NOVA, P PULSE, W WISP"), w, "subtitle", "strip-legend");
+      }, { spacing: 4, width: w, align: "center" });
+    });
+  }
 }
 function pauseBars(): void {
   ui.widget("", {
@@ -484,6 +636,15 @@ function hud(L: Layout): void {
     if (ui.style(__l10nStyle("icon-btn")).id("btn-pause").button(T("Pause game"), opts) && fresh() && live) afterRender(() => { ui.setFocus(null); pauseGame(); });
   });
   rect(pr);
+  if (app.mode === "practice") {
+    const mr = ui.place("hud-mark", { anchor: "top-end", x: 14, y: 64 }, () => {
+      const opts: ui.ButtonOptions = {};
+      if (!live) opts.disabled = true;
+      const label = app.mark ? T("Mark ✓") : T("Mark");
+      if (ui.id("btn-mark").button(label, opts) && fresh() && live) afterRender(() => { ui.setFocus(null); dropPracticeMark(); });
+    });
+    rect(mr);
+  }
   // #touch-actions: FORM (left) and JUMP (right), swapped for the left-handed
   if (touchOnly()) {
     const lefty = platform.options.leftHanded;

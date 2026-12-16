@@ -1,0 +1,63 @@
+# viewport 390x844@3
+until 300 Pulse Jumper
+frames 15
+touch =Journey
+until 100 mastery trials
+frames 15
+touch =Stage 1, Not cleared yet
+frames 245
+touch 89% 61%
+frames 105
+touch 89% 61%
+frames 135
+touch 89% 61%
+frames 183
+touch 89% 61%
+until 900 STAGE CLEAR!
+frames 20
+expect =800
+expect =Time 15.5s · 4 jumps · 0 form changes
+expect Course code · PJ1-J1
+touch =Copy course code
+frames 12
+save course-shared
+touch =Title
+until 120 Progress
+frames 10
+touch =Shared courses
+until 120 Paste or type a course code
+frames 8
+touch =Course code
+type PJ9-J1
+frames 5
+touch =Play
+until 120 Check the course code
+save code-invalid
+touch =Back
+until 120 Progress
+frames 10
+touch =Shared courses
+until 120 Paste or type a course code
+frames 8
+touch =Course code
+type PJ1-J1
+frames 5
+save code-entered
+touch =Play
+frames 245
+touch 89% 61%
+frames 105
+touch 89% 61%
+frames 135
+touch 89% 61%
+frames 183
+touch 89% 61%
+until 900 STAGE CLEAR!
+frames 20
+expect =800
+expect =Time 15.5s · 4 jumps · 0 form changes
+save shared-clear
+touch =Title
+until 120 Progress
+frames 10
+expect Journey stage 2 of 40 unlocked.

@@ -22,6 +22,8 @@
 import { migrate, mergeSaves } from './core/save.js';
 
 export const OPTION_KEYS = ['leftHanded', 'timingAssist'];
+/** Whole-number options and their inclusive ranges: the timing offset in ms (steps of 20), the chosen runner icon. */
+export const NUMBER_OPTIONS = { timingOffset: [-100, 100], runnerIcon: [0, 7] };
 const SETTINGS_KEYS = ['musicVolume', 'effectsVolume', 'muted', 'graphicsTier', 'graphics', 'reducedMotion', 'highContrast',
   'largerText', 'leftHanded', 'timingAssist'];
 
@@ -33,6 +35,8 @@ function strip(doc) {
     dailyBest: cleanScores(doc.dailyBest),
     tutorialDone: cleanFlags(doc.tutorialDone),
     achievements: cleanFlags(doc.achievements),
+    heatCleared: cleanFlags(doc.heatCleared),
+    dropCleared: cleanFlags(doc.dropCleared),
   };
 }
 function cleanScores(m) {
@@ -75,6 +79,9 @@ export function pickOptions(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object') return out;
   for (const k of OPTION_KEYS) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+  for (const [k, [lo, hi]] of Object.entries(NUMBER_OPTIONS)) {
+    if (Number.isInteger(raw[k]) && raw[k] >= lo && raw[k] <= hi) out[k] = raw[k];
+  }
   return out;
 }
 

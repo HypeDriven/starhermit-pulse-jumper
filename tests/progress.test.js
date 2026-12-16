@@ -9,7 +9,7 @@ import { defaultSave, encodeSave } from '../src/core/save.js';
 
 test('a new player and broken input give the blank progress', () => {
   const b = blank();
-  assert.deepEqual(b, { version: 1, journeyUnlocked: 1, journeyBest: {}, dailyBest: {}, tutorialDone: {}, achievements: {} });
+  assert.deepEqual(b, { version: 1, journeyUnlocked: 1, journeyBest: {}, dailyBest: {}, tutorialDone: {}, achievements: {}, heatCleared: {}, dropCleared: {} });
   for (const bad of [null, undefined, 3, 'x', [], { journeyUnlocked: 'many', journeyBest: { a: 'NaN' } }]) assert.deepEqual(normalize(bad), b);
 });
 

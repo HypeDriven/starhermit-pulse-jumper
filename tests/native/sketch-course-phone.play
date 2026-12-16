@@ -1,0 +1,47 @@
+# viewport 390x844@3
+until 300 Pulse Jumper
+frames 15
+touch =Shared courses
+until 100 Paste or type a course code
+frames 15
+touch =Course sketches
+until 100 Choose a piece
+frames 15
+expect Place a finish to play.
+touch =1 · Empty
+frames 8
+touch =Gate
+frames 8
+touch =2 · Empty
+frames 8
+touch =Gem
+frames 8
+touch =3 · Empty
+frames 8
+touch =Finish
+frames 8
+touch =4 · Empty
+frames 8
+expect 1 · Slab
+expect 2 · Gate
+expect 3 · Gem
+expect 4 · Finish
+save sketch-built
+touch =Play sketch
+frames 239
+touch 89% 61%
+frames 67
+touch 11% 61%
+until 900 STAGE CLEAR!
+frames 20
+expect =575
+expect Course code · PJ1-XSGJF
+expect =Time 5.6s · 1 jumps · 1 form changes
+save sketch-clear
+touch =Edit sketch
+until 120 Choose a piece
+frames 10
+expect 1 · Slab
+expect 2 · Gate
+expect 3 · Gem
+expect 4 · Finish

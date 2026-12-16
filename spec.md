@@ -3,7 +3,7 @@
 Pulse Jumper is a one-button rhythm platformer in a neon geometric world. The runner auto-runs along a
 course: jumps clear the low amber slabs, and a form change (PULSE ⇄ NOVA) phases through the tall violet
 gates. Checkpoints, gems and the finish beacon score points. It is a StarHermit engine **script game**
-(engine 1.55.0, host API 1.55, `engine.minor=55`), played natively by the StarHermit client and in
+(engine 1.62.0, host API 1.62, `engine.minor=62`), played natively by the StarHermit client and in
 browsers by the engine's web runtime from one package.
 
 ## Files
@@ -19,6 +19,7 @@ browsers by the engine's web runtime from one package.
 | `native/platform.ts` | Save, game options, legacy migration, the player, the clock, score posting, the board. |
 | `native/i18n.ts`, `native/style.ts`, `native/game.ts` | Strings, the UI style sheet, typed facade over the rules. |
 | `src/core/*.js` | The rules, content, save model, replay session and PRNG (pure ES modules, unchanged from the browser build). |
+| `src/core/marks.js`, `chart.js`, `icons.js` | Practice marks; the beat strip and each course's track; the runner icons and their unlocks. |
 | `src/progress.js` | The stored progress: normalize, merge, the browser build's cloud slot, legacy keys, the Daily streak. |
 | `assets/strings.json` | Translations (nine locales, on the engine's `strings`; account lines are its `starhermit.*`). |
 | `tools/ui-style.css` → `assets/ui-style.json` | The style sheet, converted with `npm run css`. |
@@ -43,18 +44,28 @@ browsers by the engine's web runtime from one package.
   next and keeps the best score per stage.
 - **Daily**: one seed per UTC day, by the platform's clock (`serverNow`, the device's UTC date when offline);
   the best score per date is kept.
-- **Practice**: difficulty 1–5, unranked.
+- **Practice**: difficulty 1–5, unranked. Press M (pad North) or the Mark button beside Pause while standing on the ground to drop a practice mark; a retry resumes from that mark (the attempt count carries on) instead of the start. A new stage or leaving Practice clears the mark.
 - **Challenge**: the two constrained courses above.
+- **Same course, five heats**: after clearing a Journey stage (and after any heat run), the results offer Heat 1–5, the same slabs, gates and gems at 0.8×, 0.9×, 1×, 1.12× and 1.25× the stage's speed (`heatLevel`; heat 3 is the stage itself). Heat runs are unranked and post nothing; clearing one stores `heatCleared["journey-N-hH"]`. Course codes `PJ1-J5H4` name a heat.
+- **New drops**: free packs of three stages that arrive by UTC date (`DROPS`: Flip 2026-11-21, Wisp 2026-11-28, Gatekeeper 2026-12-05, Remix 2026-12-12). A pack not yet out shows "Arrives {date}"; a cleared stage shows ✓ and stays (`dropCleared`). Drop stages are unranked, post nothing and have codes `PJ1-K<pack><stage>`. The pieces below appear only in drop stages, so the 40 Journey stages, the Dailies and every stored replay play exactly as before.
+  - **Gravity gates** (`kind: "flip"`): a teal ring the runner passes through; it turns the floor over, so the runner falls to the roof at y = 6 and runs there. Jump now lifts toward the floor you left (the button is still jump). Obstacles after the gate hang from the roof (`roof: true`) and play mirrored. A second gate turns it back.
+  - **A third form**: on a level with `tri`, FORM cycles PULSE → NOVA → WISP. The wisp is a small amber-white shape (radius 0.3) that lasts 60 steps and then returns to PULSE (FORM ends it early). Amber **beams** (`kind: "beam"`) fill the course from a 0.75 m underside up and stop PULSE and NOVA; only the wisp fits under.
+  - **Gatekeeper finish**: the last stretch of a Gatekeeper or Remix stage is a fixed wall (slab, gate, slab, slab, gate, slab) in front of the Gatekeeper, a looming crystal with a glowing eye, then the finish beacon.
+- **Runner looks**: eight earned silhouettes and PULSE colors (Spark, Cube, Prism, Ring, Comet, Shard, Crown, Nova look), picked on the Runner looks screen from the title. Unlocks are derived from the progress (Journey stages 3, 8, 16 and 40 cleared, the three lessons, one Daily, a stage cleared at heat 5); locked looks show how to earn them. The choice is the game option `runnerIcon`. A clear that earns one adds "New runner look" to the results.
+- **A track per course** (`trackFor`): every course has its own tempo (90–144 BPM), start offset and bassline, chosen so the greedy line's jumps and form changes fall as near the beat as that course allows (`alignment`). It starts at "Go!" and replaces the menu loop for the run, and the beat pulses on the checkpoint rings follow the run clock, so they land with the actions. A track still being rendered when the run starts is skipped (the menu loop plays on); pausing ends the track.
+- **Beat strip**: during the countdown a strip lists every jump and form change of the course in order (J jump, N NOVA, P PULSE, W WISP) from the greedy line, with a legend that names the letters as strip letters, not keys. A wiped-out results screen says what the runner hit (slab, gate or beam) and what to do.
+- **Timing offset**: Settings has Earlier/Later buttons (−100 to +100 ms in steps of 20; option `timingOffset`). It shifts the beat grid (the track's beats and the pulses) and the timing assist's recommended action point, so a player with audio or display lag can line the cues up. The rules and the window for a clean jump are not changed.
 - Every level is validated offline by the solver (`validateLevel`); tests prove all 40 stages, the Dailies,
   lessons, practice and challenges completable.
 
 ## Screens
 
 - **Title** over the drifting runner: Pulse Jumper, the tagline, ▶ PLAY, Daily, Journey, Learn, Help,
-  Settings, Invite a friend (signed in) or Sign in with StarHermit (guest), the account note. The Progress
+  Shared courses, New drops, Runner looks, Settings, Invite a friend (signed in) or Sign in with StarHermit (guest), the account note. The Progress
   rail (Journey stage unlocked, lessons, achievements) and the Today rail (the Daily line, "Playing as …"
   with the cloud-save state) sit beside the menu from 1024 logical px wide, under it on narrower windows.
-- **Modes**: five cards (Learn, Journey, Daily, Practice, Challenge), each with Play; Back.
+- **Modes**: six cards (Learn, Journey, Daily, Practice, Challenge, New drops), each with Play; Back.
+- **New drops**: a card per pack with its stages (✓ when cleared) or its arrival date. **Runner looks**: eight buttons (locked ones show their unlock). Both open from the title menu.
 - **Journey**: the 40-stage grid (🔒 on locked stages; scrolls when taller than 46 % of the window).
 - **Practice**: buttons 1–5. **Challenge**: two cards.
 - **Countdown** 3-2-1 (60 steps a number), then "Go!" is announced.
@@ -171,9 +182,9 @@ The string tables include complete regional variants for `fr-BE`, `de-BE`, `en-S
 
 <!-- regional-localization:end -->
 
-## Engine 1.55.0
+## Engine 1.62.0
 
-Browser play uses the StarHermit 1.55.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
+Browser play uses the StarHermit 1.62.0 web runtime on WebGPU, or WebGL 2 where WebGPU is missing. Automatic ray-traced shadows are enabled on supported Vulkan devices, with mapped-shadow fallbacks elsewhere. Packaging creates block-compressed runtime textures and compressed glTF copies, retaining original image fallbacks.
 
 The help screen replays through retained native UI while its contents, options, layout and key bindings are unchanged.
 
@@ -187,4 +198,4 @@ Higher graphics tiers use native per-object motion blur for moving pieces and ef
 
 On engine 1.53.0 and later, browser play through WebGL 2 compiles a frame's shader programs together and holds that frame until they are linked, blends skinned meshes in one pass, reuses the window pass's depth, and uses a hardware WebGL 2 context when WebGPU's adapter is software.
 
-On engine 1.55.0 (host API minor 55), slow devices get the engine's resolution and quality budget at the lowest graphics levels.
+On engine 1.62.0 (host API minor 62), slow devices get the engine's resolution and quality budget at the lowest graphics levels.

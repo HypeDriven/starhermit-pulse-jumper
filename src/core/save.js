@@ -25,6 +25,8 @@ export function defaultSave() {
     dailyBest: {}, // dateString -> integer score
     tutorialDone: {}, // lesson number -> true
     achievements: {}, // key -> true
+    heatCleared: {}, // 'journey-N-hH' -> true (a Journey stage cleared at that heat)
+    dropCleared: {}, // 'drop-<pack>-<n>' -> true
   };
 }
 
@@ -50,6 +52,8 @@ export function migrate(payload) {
     dailyBest: { ...(payload.dailyBest || {}) },
     tutorialDone: { ...(payload.tutorialDone || {}) },
     achievements: { ...(payload.achievements || {}) },
+    heatCleared: { ...(payload.heatCleared || {}) },
+    dropCleared: { ...(payload.dropCleared || {}) },
   };
   // Saves from before the graphics model: carry an explicit low/medium choice over.
   if (!payload.settings || typeof payload.settings.graphics !== 'object' || !payload.settings.graphics) {
@@ -86,6 +90,8 @@ export function mergeSaves(local, remote) {
     dailyBest: best(a.dailyBest, b.dailyBest),
     tutorialDone: { ...b.tutorialDone, ...a.tutorialDone },
     achievements: { ...b.achievements, ...a.achievements },
+    heatCleared: { ...b.heatCleared, ...a.heatCleared },
+    dropCleared: { ...b.dropCleared, ...a.dropCleared },
   };
 }
 

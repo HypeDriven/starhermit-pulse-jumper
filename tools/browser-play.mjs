@@ -89,7 +89,7 @@ for (const v of views) {
   };
   const tap = async (name) => {
     const el = find(name);
-    await el.waitFor({ timeout: 20000 });
+    await el.waitFor({ timeout: 120000 });
     const b = await el.boundingBox();
     await touchAt(b.x + b.width / 2, b.y + b.height / 2);
   };
@@ -97,11 +97,12 @@ for (const v of views) {
   try {
     await shot('title');
     if (!cdp) {
-      await key('Enter');
-      await find('Play — Journey').waitFor({ timeout: 20000 });
+      // software rendering is slow: the first Enter can be lost, so press again until the modes show
+      for (let i = 0; i < 4 && !(await find('Play — Journey').isVisible()); i++) { await key('Enter'); await page.waitForTimeout(15000); }
+      await find('Play — Journey').waitFor({ timeout: 120000 });
       await shot('modes');
       await find('Play — Journey').click();
-      await find('Stage 1, Not cleared yet').click({ timeout: 20000 });
+      await find('Stage 1, Not cleared yet').click({ timeout: 120000 });
       await page.waitForTimeout(1200);
       await shot('countdown');
       await page.waitForTimeout(2300);

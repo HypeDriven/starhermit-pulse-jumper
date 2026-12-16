@@ -5,8 +5,40 @@ import assert from 'node:assert/strict';
 import {
   journeyLevel, journeyCount, dailyLevel, tutorialLevel,
   practiceLevel, challengeLevel, validateLevel,
+  sharedCourseCode, sharedCourseLevel, sketchCode,
 } from '../src/core/levels.js';
 import { STEP_SECONDS } from '../src/core/constants.js';
+
+test('course codes reproduce every supported course and reject invalid dates or versions', () => {
+  const samples = [
+    ...Array.from({ length: journeyCount() }, (_, i) => journeyLevel(i + 1)),
+    ...[1, 2, 3, 4, 5].map(practiceLevel),
+    ...[1, 2, 3].map(tutorialLevel),
+    challengeLevel('moves'), challengeLevel('speed'), dailyLevel('2024-02-29'),
+  ];
+  for (const level of samples) {
+    const code = sharedCourseCode(level);
+    assert.deepEqual(sharedCourseLevel(` ${code.toLowerCase()} `), level);
+  }
+  for (const code of ['PJ0-J1', 'PJ1-J041', 'PJ1-J41', 'PJ1-P6', 'PJ1-C0', 'PJ1-D20230229', 'PJ1-D20241301']) {
+    assert.equal(sharedCourseLevel(code), null, code);
+  }
+});
+
+test('a sketch replays its slabs, gates and gems up to one finish', () => {
+  const code = sketchCode(['S', 'G', 'J', 'F', 'G', '.', '.', '.']);
+  assert.equal(code, 'PJ1-XSGJF');
+  const level = sharedCourseLevel(code);
+  assert.deepEqual(level.obstacles, [{ x: 14, kind: 'low' }, { x: 28, kind: 'gate' }]);
+  assert.deepEqual(level.gems, [{ x: 42, y: 1 }]);
+  assert.equal(level.length, 56);
+  assert.equal(sharedCourseCode(level), code);
+  assert.ok(validateLevel(level).ok);
+  assert.equal(sketchCode(Array(8).fill('.')), null);
+  for (const invalid of ['PJ1-XSGJ', 'PJ1-XSGFF', 'PJ1-X........F', 'PJ1-XSZZF']) {
+    assert.equal(sharedCourseLevel(invalid), null);
+  }
+});
 
 test('all 40 journey stages are completable with bounded duration', () => {
   for (let i = 1; i <= journeyCount(); i++) {
