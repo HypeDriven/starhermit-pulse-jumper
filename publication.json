@@ -12,7 +12,7 @@
     "metadataSource": "starhermit.txt",
     "createdAt": "2026-09-01T07:01:06.081783+00:00",
     "coverArtSource": "manifest",
-    "coverArtUpdatedAt": "2026-12-16T17:51:13.969722+00:00",
+    "coverArtUpdatedAt": "2026-12-21T13:27:59.089142+00:00",
     "submittedByUserId": "2712e04e-461b-4d23-81ae-e40b429128a8",
     "submittedByUsername": "starhermit",
     "hosting": {
@@ -22,9 +22,9 @@
       "pinnedCommitSha": null,
       "deployedCommitSha": null,
       "deployError": null,
-      "deployedAt": "2026-12-16T17:51:13.956205+00:00",
+      "deployedAt": "2026-12-21T13:27:57.752971+00:00",
       "externalLaunchUrl": null,
-      "engineVersion": "1.62.0",
+      "engineVersion": "1.72.0",
       "deployWarning": null
     },
     "description": "Time jumps and form changes to cross a neon obstacle course synchronized to music.",
@@ -36,10 +36,10 @@
     "links": [],
     "isDisabled": false
   },
-  "publishedAt": "2026-12-16T17:51:14.105Z",
-  "sourceCommit": "30adfb4d0850b3831e7f87de3ed605971ccfb669",
-  "bytesReceived": 1227654,
-  "archiveSha256": "54dcfb25003882f3065f3bc6ed958a924ab263ae5dd01f015f62c97628524aa2",
+  "publishedAt": "2026-12-21T13:27:59.331Z",
+  "sourceCommit": "7e6e8e7cfe4ba309940c03db827e48e2c74eec21",
+  "bytesReceived": 1227738,
+  "archiveSha256": "d1806fd86fc12f0c45cca5da359b9bbbe645b8f7604d67853119546a2a05066d",
   "indexSha256": "820575a3a5a0cd92e208dddf6ea1914b6b0903f805bbd12d63c125f989435516",
   "result": {
     "staged": false,
@@ -48,10 +48,10 @@
     "clientPublished": true,
     "serverImageLoaded": false,
     "imageDigest": null,
-    "bytesReceived": 1227654,
+    "bytesReceived": 1227728,
     "mode": "replace",
     "filesRemoved": 0,
-    "engineVersion": "1.62.0",
+    "engineVersion": "1.72.0",
     "deployWarning": null
   },
   "liveVerification": {
